@@ -6,13 +6,12 @@ from transformers import AutoTokenizer
 def main():
     path = os.path.expanduser("~/huggingface/Qwen3-0.6B/")
     tokenizer = AutoTokenizer.from_pretrained(path)
-    # llm = LLM(path, enforce_eager=True, tensor_parallel_size=1)
-    llm = LLM(path, enforce_eager=True, tensor_parallel_size=1, gpu_memory_utilization=0.3)
+    llm = LLM(path, enforce_eager=True, tensor_parallel_size=1)
 
     sampling_params = SamplingParams(temperature=0.6, max_tokens=256)
     prompts = [
         "introduce yourself",
-        "list all prime numbers within 10",
+        "list all prime numbers within 100",
     ]
     prompts = [
         tokenizer.apply_chat_template(
@@ -22,12 +21,12 @@ def main():
         )
         for prompt in prompts
     ]
-    outputs = llm.generate(prompts, [sampling_params] * len(prompts))
+    outputs = llm.generate(prompts, sampling_params)
 
     for prompt, output in zip(prompts, outputs):
         print("\n")
-        print(f"Prompt: {prompt}")
-        print(f"Completion: {output['text']}")
+        print(f"Prompt: {prompt!r}")
+        print(f"Completion: {output['text']!r}")
 
 
 if __name__ == "__main__":

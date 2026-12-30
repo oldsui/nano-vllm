@@ -60,38 +60,27 @@ class LLMEngine:
     def generate(
         self,
         prompts: list[str] | list[list[int]],
-        sampling_params: list[SamplingParams],
+        sampling_params: SamplingParams | list[SamplingParams],
         use_tqdm: bool = True,
     ) -> list[str]:
         pbar = tqdm(total=len(prompts), desc="Generating", dynamic_ncols=True, disable=not use_tqdm)
-        
+        if not isinstance(sampling_params, list):
+            sampling_params = [sampling_params] * len(prompts)
         for prompt, sp in zip(prompts, sampling_params):
             self.add_request(prompt, sp)
         outputs = {}
         prefill_throughput = decode_throughput = 0.
-
-
         while not self.is_finished():
-            start_time = perf_counter()
-
+            t = perf_counter()
             output, num_tokens = self.step()
-
-            end_time = perf_counter()
-            duration = end_time - start_time
-
             if num_tokens > 0:
-                prefill_throughput = num_tokens / duration
+                prefill_throughput = num_tokens / (perf_counter() - t)
             else:
-                decode_throughput = -num_tokens / duration
-            
-            
-            
+                decode_throughput = -num_tokens / (perf_counter() - t)
             pbar.set_postfix({
                 "Prefill": f"{int(prefill_throughput)}tok/s",
                 "Decode": f"{int(decode_throughput)}tok/s",
             })
-
-
             for seq_id, token_ids in output:
                 outputs[seq_id] = token_ids
                 pbar.update(1)
