@@ -29,40 +29,22 @@ class Scheduler:
         # prefill
         while self.waiting and len(scheduled_seqs) < self.max_num_seqs:
             seq = self.waiting[0]
-            remaining_token_budget = self.max_num_batched_tokens - num_batched_tokens
-            if remaining_token_budget == 0:
+            remaining = self.max_num_batched_tokens - num_batched_tokens
+            if remaining == 0:
                 break
-
-            # Does this sequence still need its KV-cache blocks assigned?
-            needs_blocks = not seq.block_table
-
-            # How many prompt tokens still need prefilling?
-            if needs_blocks:
-                # Count prefix-cache hits; -1 means not enough free blocks.
+            if not seq.block_table:
                 num_cached_blocks = self.block_manager.can_allocate(seq)
                 if num_cached_blocks == -1:
                     break
-                num_tokens_to_prefill = seq.num_tokens - num_cached_blocks * self.block_size
+                num_tokens = seq.num_tokens - num_cached_blocks * self.block_size
             else:
-                # Resuming a chunked prefill; blocks are already allocated.
-                num_tokens_to_prefill = seq.num_tokens - seq.num_cached_tokens
-
-            # Chunked prefill is allowed only for the first sequence in a batch;
-            # later sequences must fit entirely or be deferred to the next step.
-            if num_tokens_to_prefill > remaining_token_budget:
-                if scheduled_seqs:
-                    break
-                num_tokens_to_schedule = remaining_token_budget   # partial prefill
-            else:
-                num_tokens_to_schedule = num_tokens_to_prefill    # full prefill
-
-            # Allocate only now that this sequence is confirmed to run this
-            # step — a deferred sequence must not hold blocks it never uses.
-            if needs_blocks:
+                num_tokens = seq.num_tokens - seq.num_cached_tokens
+            if remaining < num_tokens and scheduled_seqs:  # only allow chunked prefill for the first seq
+                break
+            if not seq.block_table:
                 self.block_manager.allocate(seq, num_cached_blocks)
-
-            seq.num_scheduled_tokens = num_tokens_to_schedule
-            num_batched_tokens += num_tokens_to_schedule
+            seq.num_scheduled_tokens = min(num_tokens, remaining)
+            num_batched_tokens += seq.num_scheduled_tokens
             if seq.num_cached_tokens + seq.num_scheduled_tokens == seq.num_tokens:
                 seq.status = SequenceStatus.RUNNING
                 self.waiting.popleft()
